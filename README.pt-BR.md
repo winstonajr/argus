@@ -8,6 +8,8 @@
 
 Monitor de disponibilidade e saúde para sistemas internos, servidores e serviços em nuvem, construído em Go com interface estilo NOC, armazenamento SQLite embutido e atualizações em tempo real via Server-Sent Events (SSE).
 
+![Demonstração do Argus](docs/demo.gif)
+
 ## Recursos
 
 - **Verificação em duas camadas**: testa endpoints DNS/HTTP (métodos configuráveis, headers customizados, `expected_status`, `expected_body` por texto ou `/regex/`, `json_path` e `expected_dns`) e conectividade direta no host (ICMP ping, porta TCP ou HTTP interno).

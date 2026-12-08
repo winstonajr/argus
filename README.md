@@ -8,6 +8,8 @@ English | [Português](README.pt-BR.md)
 
 Lightweight availability and health-check monitor for internal systems, servers, and cloud services, built in Go with a NOC-style interface, embedded SQLite storage, and real-time Server-Sent Events (SSE).
 
+![Argus Demo](docs/demo.gif)
+
 ## Features
 
 - **Cross-layer checks**: tests DNS/HTTP endpoints (configurable HTTP methods, custom headers, `expected_status`, `expected_body` substring or `/regex/`, `json_path`, and `expected_dns`) alongside direct host reachability (ICMP ping, TCP port, or internal HTTP).
