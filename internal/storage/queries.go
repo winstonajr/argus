@@ -4,10 +4,40 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sort"
 	"time"
 
 	"argus/internal/checker"
 )
+
+func scanEvent(rows *sql.Rows) (StoredEvent, error) {
+	var ev StoredEvent
+	var occMs int64
+	var occStr string
+	var pubInt int
+	if err := rows.Scan(
+		&ev.ID,
+		&ev.SystemID,
+		&ev.Kind,
+		&ev.FromStatus,
+		&ev.ToStatus,
+		&ev.Diagnosis,
+		&ev.Detail,
+		&ev.Note,
+		&pubInt,
+		&occMs,
+		&occStr,
+	); err != nil {
+		return StoredEvent{}, fmt.Errorf("scan event: %w", err)
+	}
+	ev.PublicNote = pubInt != 0
+	if occMs > 0 {
+		ev.OccurredAt = time.UnixMilli(occMs).UTC()
+	} else {
+		ev.OccurredAt, _ = parseTime(occStr)
+	}
+	return ev, nil
+}
 
 // ListEvents retrieves status change events for a system ordered descending by time.
 func (d *DB) ListEvents(ctx context.Context, sysID string, from, to time.Time, limit int) ([]StoredEvent, error) {
@@ -16,7 +46,8 @@ func (d *DB) ListEvents(ctx context.Context, sysID string, from, to time.Time, l
 	}
 
 	query := `
-SELECT id, system_id, kind, from_status, to_status, COALESCE(diagnosis, ''), COALESCE(detail, ''), occurred_at_ms, occurred_at
+SELECT id, system_id, kind, from_status, to_status, COALESCE(diagnosis, ''), COALESCE(detail, ''),
+       COALESCE(note, ''), COALESCE(public_note, 0), occurred_at_ms, occurred_at
 FROM events
 WHERE system_id = ? AND occurred_at_ms >= ? AND occurred_at_ms <= ?
 ORDER BY occurred_at_ms DESC, id DESC
@@ -30,27 +61,9 @@ LIMIT ?
 
 	var events []StoredEvent
 	for rows.Next() {
-		var ev StoredEvent
-		var occMs int64
-		var occStr string
-		err := rows.Scan(
-			&ev.ID,
-			&ev.SystemID,
-			&ev.Kind,
-			&ev.FromStatus,
-			&ev.ToStatus,
-			&ev.Diagnosis,
-			&ev.Detail,
-			&occMs,
-			&occStr,
-		)
+		ev, err := scanEvent(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scan event: %w", err)
-		}
-		if occMs > 0 {
-			ev.OccurredAt = time.UnixMilli(occMs).UTC()
-		} else {
-			ev.OccurredAt, _ = parseTime(occStr)
+			return nil, err
 		}
 		events = append(events, ev)
 	}
@@ -331,7 +344,10 @@ GROUP BY d_idx
 
 // GetSystemUptimeStats calculates DNS and IP uptime percentage and incident counts in range.
 func (d *DB) GetSystemUptimeStats(ctx context.Context, sysID string, from, to time.Time) (SystemHistoryStats, error) {
-	events, _ := d.ListEvents(ctx, sysID, from, to, 500)
+	events, err := d.ListEvents(ctx, sysID, from, to, 1000)
+	if err != nil {
+		return SystemHistoryStats{}, err
+	}
 	return d.GetSystemUptimeStatsWithEvents(ctx, sysID, from, to, events)
 }
 
@@ -391,6 +407,9 @@ GROUP BY kind
 			totalOKLatSum += sumLat
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return stats, fmt.Errorf("iterate uptime rows: %w", err)
+	}
 	if totalOKCount > 0 {
 		stats.AvgLatencyMs = totalOKLatSum / totalOKCount
 	}
@@ -406,26 +425,56 @@ WHERE system_id = ? AND to_status = 'DOWN' AND occurred_at_ms >= ? AND occurred_
 	}
 
 	var rawOKCount int64
-	_ = d.db.QueryRowContext(ctx, `
+	if err := d.db.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM checks
 WHERE system_id = ? AND ok = 1 AND checked_at_ms >= ? AND checked_at_ms <= ?
-`, sysID, fromMs, toMs).Scan(&rawOKCount)
+`, sysID, fromMs, toMs).Scan(&rawOKCount); err != nil && err != sql.ErrNoRows {
+		return stats, fmt.Errorf("count ok checks for p95: %w", err)
+	}
 
 	if rawOKCount > 0 {
 		p95Offset := int64(float64(rawOKCount-1) * 0.95)
-		_ = d.db.QueryRowContext(ctx, `
+		if err := d.db.QueryRowContext(ctx, `
 SELECT COALESCE(latency_ms, 0)
 FROM checks
 WHERE system_id = ? AND ok = 1 AND checked_at_ms >= ? AND checked_at_ms <= ?
 ORDER BY latency_ms ASC
 LIMIT 1 OFFSET ?
-`, sysID, fromMs, toMs, p95Offset).Scan(&stats.P95LatencyMs)
+`, sysID, fromMs, toMs, p95Offset).Scan(&stats.P95LatencyMs); err != nil && err != sql.ErrNoRows {
+			return stats, fmt.Errorf("query p95 latency: %w", err)
+		}
+	}
+
+	var avgDNS, avgConn, avgTLS, avgTTFB sql.NullFloat64
+	if err := d.db.QueryRowContext(ctx, `
+SELECT AVG(dns_ms), AVG(connect_ms), AVG(tls_ms), AVG(ttfb_ms)
+FROM checks
+WHERE system_id = ? AND kind = 'dns' AND ok = 1 AND checked_at_ms >= ? AND checked_at_ms <= ?
+  AND (dns_ms > 0 OR connect_ms > 0 OR tls_ms > 0 OR ttfb_ms > 0)
+`, sysID, fromMs, toMs).Scan(&avgDNS, &avgConn, &avgTLS, &avgTTFB); err != nil && err != sql.ErrNoRows {
+		return stats, fmt.Errorf("query http phase latencies: %w", err)
+	}
+	if avgDNS.Valid {
+		stats.AvgDNSMs = int64(avgDNS.Float64 + 0.5)
+	}
+	if avgConn.Valid {
+		stats.AvgConnectMs = int64(avgConn.Float64 + 0.5)
+	}
+	if avgTLS.Valid {
+		stats.AvgTLSMs = int64(avgTLS.Float64 + 0.5)
+	}
+	if avgTTFB.Valid {
+		stats.AvgTTFBMs = int64(avgTTFB.Float64 + 0.5)
 	}
 
 	if len(events) > 0 {
 		var totalDown time.Duration
 		var resolvedCount int
+		type downWindow struct {
+			start, end time.Time
+		}
+		var windows []downWindow
 		for _, ev := range events {
 			if ev.Duration > 0 {
 				totalDown += ev.Duration
@@ -433,14 +482,39 @@ LIMIT 1 OFFSET ?
 				if ev.Duration > stats.MaxDownDuration {
 					stats.MaxDownDuration = ev.Duration
 				}
+				if !ev.OccurredAt.IsZero() {
+					windows = append(windows, downWindow{
+						start: ev.OccurredAt.Add(-ev.Duration),
+						end:   ev.OccurredAt,
+					})
+				}
 			}
 		}
 		if resolvedCount > 0 {
 			stats.MTTR = totalDown / time.Duration(resolvedCount)
 		}
 		if stats.IncidentCount > 0 {
+			mergedDown := totalDown
+			if len(windows) > 0 {
+				sort.Slice(windows, func(i, j int) bool {
+					return windows[i].start.Before(windows[j].start)
+				})
+				mergedDown = 0
+				curStart, curEnd := windows[0].start, windows[0].end
+				for _, w := range windows[1:] {
+					if !w.start.After(curEnd) {
+						if w.end.After(curEnd) {
+							curEnd = w.end
+						}
+					} else {
+						mergedDown += curEnd.Sub(curStart)
+						curStart, curEnd = w.start, w.end
+					}
+				}
+				mergedDown += curEnd.Sub(curStart)
+			}
 			periodDur := to.Sub(from)
-			upTime := periodDur - totalDown
+			upTime := periodDur - mergedDown
 			if upTime > 0 {
 				stats.MTBF = upTime / time.Duration(stats.IncidentCount)
 			}
@@ -450,6 +524,26 @@ LIMIT 1 OFFSET ?
 	return stats, nil
 }
 
+// UpdateEventNote updates the operator note and public visibility flag of an event.
+func (d *DB) UpdateEventNote(ctx context.Context, eventID int64, note string, publicNote bool) error {
+	pubInt := 0
+	if publicNote {
+		pubInt = 1
+	}
+	res, err := d.db.ExecContext(ctx, `UPDATE events SET note = ?, public_note = ? WHERE id = ?`, note, pubInt, eventID)
+	if err != nil {
+		return fmt.Errorf("update event note: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check event note rows affected: %w", err)
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 // ListAllRecentEvents retrieves the most recent status transition events across all systems.
 func (d *DB) ListAllRecentEvents(ctx context.Context, limit int) ([]StoredEvent, error) {
 	if limit <= 0 {
@@ -457,7 +551,8 @@ func (d *DB) ListAllRecentEvents(ctx context.Context, limit int) ([]StoredEvent,
 	}
 
 	query := `
-SELECT id, system_id, kind, from_status, to_status, COALESCE(diagnosis, ''), COALESCE(detail, ''), occurred_at_ms, occurred_at
+SELECT id, system_id, kind, from_status, to_status, COALESCE(diagnosis, ''), COALESCE(detail, ''),
+       COALESCE(note, ''), COALESCE(public_note, 0), occurred_at_ms, occurred_at
 FROM events
 ORDER BY occurred_at_ms DESC, id DESC
 LIMIT ?
@@ -470,26 +565,9 @@ LIMIT ?
 
 	var events []StoredEvent
 	for rows.Next() {
-		var ev StoredEvent
-		var occMs int64
-		var occStr string
-		if err := rows.Scan(
-			&ev.ID,
-			&ev.SystemID,
-			&ev.Kind,
-			&ev.FromStatus,
-			&ev.ToStatus,
-			&ev.Diagnosis,
-			&ev.Detail,
-			&occMs,
-			&occStr,
-		); err != nil {
-			return nil, fmt.Errorf("scan event: %w", err)
-		}
-		if occMs > 0 {
-			ev.OccurredAt = time.UnixMilli(occMs).UTC()
-		} else {
-			ev.OccurredAt, _ = parseTime(occStr)
+		ev, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
 		}
 		events = append(events, ev)
 	}
@@ -697,7 +775,7 @@ ON CONFLICT(system_id) DO UPDATE SET
 }
 
 // GetMaintenanceOverrides loads all persisted maintenance overrides keyed by system ID.
-func (d *DB) GetMaintenanceOverrides(ctx context.Context) (map[string]bool, error) {
+func (d *DB) GetMaintenanceOverrides(ctx context.Context) (map[string]MaintenanceOverride, error) {
 	rows, err := d.db.QueryContext(ctx, `SELECT system_id, enabled, COALESCE(until_ms, 0) FROM maintenance_overrides`)
 	if err != nil {
 		return nil, fmt.Errorf("query maintenance overrides: %w", err)
@@ -705,7 +783,7 @@ func (d *DB) GetMaintenanceOverrides(ctx context.Context) (map[string]bool, erro
 	defer rows.Close()
 
 	nowMs := time.Now().UTC().UnixMilli()
-	overrides := make(map[string]bool)
+	overrides := make(map[string]MaintenanceOverride)
 	for rows.Next() {
 		var sysID string
 		var enabledInt int
@@ -713,11 +791,15 @@ func (d *DB) GetMaintenanceOverrides(ctx context.Context) (map[string]bool, erro
 		if err := rows.Scan(&sysID, &enabledInt, &untilMs); err != nil {
 			return nil, fmt.Errorf("scan maintenance override: %w", err)
 		}
-		enabled := enabledInt == 1
-		if enabled && untilMs > 0 && nowMs >= untilMs {
-			enabled = false
+		ov := MaintenanceOverride{Enabled: enabledInt == 1}
+		if ov.Enabled && untilMs > 0 {
+			if nowMs >= untilMs {
+				ov.Enabled = false
+			} else {
+				ov.Until = time.UnixMilli(untilMs)
+			}
 		}
-		overrides[sysID] = enabled
+		overrides[sysID] = ov
 	}
 	return overrides, rows.Err()
 }

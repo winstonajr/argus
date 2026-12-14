@@ -153,7 +153,7 @@ func TestStorage_SQLiteFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMaintenanceOverrides failed: %v", err)
 	}
-	if !overrides["sys-1"] {
+	if !overrides["sys-1"].Enabled {
 		t.Errorf("expected sys-1 maintenance override to be true, got %+v", overrides)
 	}
 
@@ -164,7 +164,7 @@ func TestStorage_SQLiteFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMaintenanceOverrides failed: %v", err)
 	}
-	if val, ok := overrides["sys-1"]; !ok || val {
+	if val, ok := overrides["sys-1"]; !ok || val.Enabled {
 		t.Errorf("expected sys-1 maintenance override to be false, got %+v", overrides)
 	}
 }
@@ -307,5 +307,120 @@ CREATE TABLE maintenance_overrides (
 	}
 	if !hasDataBucket {
 		t.Errorf("expected at least one 30d timeline bucket with HasData=true and DNSStatus=DOWN from rollup")
+	}
+}
+
+func TestStorage_TimedMaintenanceSurvivesReopen(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "maint.db")
+	ctx := context.Background()
+
+	db, err := Open(dbPath, 24*time.Hour, 24*time.Hour)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	until := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+	if err := db.SetMaintenanceOverrideUntil(ctx, "timed", true, until); err != nil {
+		t.Fatalf("SetMaintenanceOverrideUntil(timed): %v", err)
+	}
+	if err := db.SetMaintenanceOverrideUntil(ctx, "expired", true, time.Now().Add(-time.Minute)); err != nil {
+		t.Fatalf("SetMaintenanceOverrideUntil(expired): %v", err)
+	}
+	if err := db.SetMaintenanceOverride(ctx, "forever", true); err != nil {
+		t.Fatalf("SetMaintenanceOverride(forever): %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	db, err = Open(dbPath, 24*time.Hour, 24*time.Hour)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer db.Close()
+
+	overrides, err := db.GetMaintenanceOverrides(ctx)
+	if err != nil {
+		t.Fatalf("GetMaintenanceOverrides: %v", err)
+	}
+	if ov := overrides["timed"]; !ov.Enabled || !ov.Until.Equal(until) {
+		t.Errorf("timed override: want enabled until %v, got %+v", until, ov)
+	}
+	if ov := overrides["expired"]; ov.Enabled || !ov.Until.IsZero() {
+		t.Errorf("expired override: want disabled, got %+v", ov)
+	}
+	if ov := overrides["forever"]; !ov.Enabled || !ov.Until.IsZero() {
+		t.Errorf("forever override: want enabled without expiration, got %+v", ov)
+	}
+}
+
+func TestSQLite_V3MigrationBreakdownAndNotes(t *testing.T) {
+	db, err := Open(":memory:", 24*time.Hour, 24*time.Hour)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+
+	var ver int
+	if err := db.db.QueryRow("PRAGMA user_version").Scan(&ver); err != nil {
+		t.Fatalf("read user_version: %v", err)
+	}
+	if ver != 3 {
+		t.Fatalf("expected user_version=3, got %d", ver)
+	}
+
+	now := time.Now().UTC()
+	err = db.writeBatch([]writeItem{
+		{
+			itemType: itemCheck,
+			sysID:    "erp",
+			kind:     "dns",
+			check: &checker.Result{
+				OK:             true,
+				StatusCode:     200,
+				Latency:        100 * time.Millisecond,
+				DNSLatency:     10 * time.Millisecond,
+				ConnectLatency: 20 * time.Millisecond,
+				TLSLatency:     30 * time.Millisecond,
+				TTFBLatency:    40 * time.Millisecond,
+				CheckedAt:      now,
+			},
+		},
+		{
+			itemType: itemEvent,
+			sysID:    "erp",
+			kind:     "dns",
+			event: &monitor.ChangeEvent{
+				SystemID:   "erp",
+				Kind:       "dns",
+				FromStatus: monitor.StatusUP,
+				ToStatus:   monitor.StatusDown,
+				Diagnosis:  "HTTP 502",
+				OccurredAt: now,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("writeBatch: %v", err)
+	}
+
+	ctx := context.Background()
+	stats, err := db.GetSystemUptimeStats(ctx, "erp", now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("GetSystemUptimeStats: %v", err)
+	}
+	if stats.AvgDNSMs != 10 || stats.AvgConnectMs != 20 || stats.AvgTLSMs != 30 || stats.AvgTTFBMs != 40 {
+		t.Errorf("unexpected httptrace averages: %+v", stats)
+	}
+
+	evs, err := db.ListEvents(ctx, "erp", now.Add(-time.Hour), now.Add(time.Hour), 10)
+	if err != nil || len(evs) != 1 {
+		t.Fatalf("ListEvents: %v (len=%d)", err, len(evs))
+	}
+	if err := db.UpdateEventNote(ctx, evs[0].ID, "Reiniciando pod", true); err != nil {
+		t.Fatalf("UpdateEventNote: %v", err)
+	}
+	evs2, err := db.ListEvents(ctx, "erp", now.Add(-time.Hour), now.Add(time.Hour), 10)
+	if err != nil || len(evs2) != 1 || evs2[0].Note != "Reiniciando pod" || !evs2[0].PublicNote {
+		t.Errorf("expected persisted note & public_note, got %+v", evs2)
 	}
 }

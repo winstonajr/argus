@@ -3,6 +3,7 @@ package web
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -491,6 +492,12 @@ func TestServer_TriggerCheckAndUIControls(t *testing.T) {
 	if !strings.Contains(rrIndex.Body.String(), `id="sort-toggle-btn"`) {
 		t.Errorf("expected index page to include sort-toggle-btn")
 	}
+	if !strings.Contains(rrIndex.Body.String(), `id="card-zoom-inc-btn"`) {
+		t.Errorf("expected index page to include card-zoom-inc-btn")
+	}
+	if !strings.Contains(rrIndex.Body.String(), `id="tv-size-inc-btn"`) {
+		t.Errorf("expected index page to include tv-size-inc-btn")
+	}
 
 	reqHist := httptest.NewRequest(http.MethodGet, "/systems/erp/history", nil)
 	rrHist := httptest.NewRecorder()
@@ -584,6 +591,9 @@ func TestServer_StaticCacheGzipCSRFAndI18n(t *testing.T) {
 	if strings.Contains(rrEN.Body.String(), "htmx.min.js") {
 		t.Errorf("expected HTMX script reference to be removed")
 	}
+	if !strings.Contains(rrEN.Body.String(), `data-santa-easter-egg="`) {
+		t.Errorf("expected body to include data-santa-easter-egg attribute")
+	}
 
 	// 5. GET /api/cards returns stats_html and cards array
 	reqCards := httptest.NewRequest(http.MethodGet, "/api/cards", nil)
@@ -659,5 +669,75 @@ func TestServer_AuthMiddlewareAndExpiringMaintenance(t *testing.T) {
 	server.ServeHTTP(rrMaint, reqMaint)
 	if rrMaint.Code != http.StatusOK || !strings.Contains(rrMaint.Body.String(), `"until"`) {
 		t.Errorf("expected 200 with until timestamp on maintenance POST, got %d %s", rrMaint.Code, rrMaint.Body.String())
+	}
+}
+
+func TestServer_JSONErrorsAndCSVSanitization(t *testing.T) {
+	server, _, db := setupTestServer(t)
+	defer db.Close()
+
+	req404 := httptest.NewRequest(http.MethodGet, "/api/systems/nonexistent", nil)
+	rr404 := httptest.NewRecorder()
+	server.ServeHTTP(rr404, req404)
+	if rr404.Code != http.StatusNotFound || !strings.HasPrefix(rr404.Header().Get("Content-Type"), "application/json") {
+		t.Errorf("expected 404 application/json, got %d %q", rr404.Code, rr404.Header().Get("Content-Type"))
+	}
+
+	reqBadMaint := httptest.NewRequest(http.MethodPost, "/api/systems/erp/maintenance?enabled=true&duration=invalid", nil)
+	rrBadMaint := httptest.NewRecorder()
+	server.ServeHTTP(rrBadMaint, reqBadMaint)
+	if rrBadMaint.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 for invalid maintenance duration, got %d", rrBadMaint.Code)
+	}
+
+	if got := sanitizeCSVCell("=CMD('calc')"); got != "'=CMD('calc')" {
+		t.Errorf("expected CSV formula prefix neutralized, got %q", got)
+	}
+	if got := sanitizeCSVCell("normal text"); got != "normal text" {
+		t.Errorf("expected normal CSV cell untouched, got %q", got)
+	}
+}
+
+func TestServer_UpdateEventNote(t *testing.T) {
+	server, _, db := setupTestServer(t)
+	defer db.Close()
+
+	db.AsyncSaveEvent(monitor.ChangeEvent{
+		SystemID:   "erp",
+		Kind:       "dns",
+		FromStatus: monitor.StatusUP,
+		ToStatus:   monitor.StatusDown,
+		Diagnosis:  "HTTP 502",
+		OccurredAt: time.Now().UTC(),
+	})
+	// Wait briefly for async batch flush or close-reopen? Let's flush by polling ListEvents briefly
+	var evID int64
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		evs, _ := db.ListEvents(context.Background(), "erp", time.Now().Add(-time.Hour), time.Now().Add(time.Hour), 10)
+		if len(evs) > 0 {
+			evID = evs[0].ID
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if evID == 0 {
+		t.Fatalf("timed out waiting for event to flush to sqlite")
+	}
+
+	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/events/%d/note", evID), strings.NewReader(`{"note":"Manutenção emergencial","public_note":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	server.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	reqNotFound := httptest.NewRequest(http.MethodPost, "/api/events/999999/note", strings.NewReader(`{"note":"x","public_note":false}`))
+	reqNotFound.Header.Set("Content-Type", "application/json")
+	rrNotFound := httptest.NewRecorder()
+	server.ServeHTTP(rrNotFound, reqNotFound)
+	if rrNotFound.Code != http.StatusNotFound {
+		t.Errorf("expected 404 for unknown event, got %d", rrNotFound.Code)
 	}
 }

@@ -63,7 +63,7 @@ func ExpandEnv(content string) string {
 			if val, ok := os.LookupEnv(varName); ok && val != "" {
 				return val
 			}
-			if len(sub) >= 3 {
+			if strings.Contains(match, ":-") && len(sub) >= 3 {
 				return sub[2]
 			}
 		}
@@ -87,6 +87,13 @@ func (c *Config) applyEnvOverrides() {
 	} else if lang := os.Getenv("ARGUS_SERVER_LANG"); lang != "" {
 		c.Server.Lang = lang
 	}
+	if tz := os.Getenv("ARGUS_TIMEZONE"); tz != "" {
+		c.Server.Timezone = tz
+	} else if tz := os.Getenv("ARGUS_SERVER_TIMEZONE"); tz != "" {
+		c.Server.Timezone = tz
+	} else if tz := os.Getenv("TZ"); tz != "" && strings.TrimSpace(c.Server.Timezone) == "" {
+		c.Server.Timezone = tz
+	}
 	if u := os.Getenv("ARGUS_SERVER_AUTH_USERNAME"); u != "" {
 		c.Server.Auth.Username = u
 	}
@@ -97,6 +104,24 @@ func (c *Config) applyEnvOverrides() {
 		c.Server.Auth.Token = tok
 	} else if tok := os.Getenv("ARGUS_AUTH_TOKEN"); tok != "" {
 		c.Server.Auth.Token = tok
+	}
+	if santa := os.Getenv("ARGUS_SANTA_EASTER_EGG"); santa != "" {
+		if b, err := strconv.ParseBool(santa); err == nil {
+			c.Server.SantaEasterEgg = b
+		}
+	} else if santa := os.Getenv("ARGUS_SERVER_SANTA_EASTER_EGG"); santa != "" {
+		if b, err := strconv.ParseBool(santa); err == nil {
+			c.Server.SantaEasterEgg = b
+		}
+	}
+	if seasonal := os.Getenv("ARGUS_SEASONAL_THEMES"); seasonal != "" {
+		if b, err := strconv.ParseBool(seasonal); err == nil {
+			c.Server.SeasonalThemes = b
+		}
+	} else if seasonal := os.Getenv("ARGUS_SERVER_SEASONAL_THEMES"); seasonal != "" {
+		if b, err := strconv.ParseBool(seasonal); err == nil {
+			c.Server.SeasonalThemes = b
+		}
 	}
 
 	if storagePath := os.Getenv("ARGUS_STORAGE_PATH"); storagePath != "" {
@@ -153,10 +178,18 @@ func (c *Config) applyAlertEnvOverrides() {
 			c.Alerts.Cooldown = d
 		}
 	}
+	if repeat := os.Getenv("ARGUS_ALERTS_REPEAT_INTERVAL"); repeat != "" {
+		if d, err := time.ParseDuration(repeat); err == nil {
+			c.Alerts.RepeatInterval = d
+		}
+	}
 	if notifyDeg := os.Getenv("ARGUS_ALERTS_NOTIFY_ON_DEGRADED"); notifyDeg != "" {
 		if b, err := strconv.ParseBool(notifyDeg); err == nil {
 			c.Alerts.NotifyOnDegraded = b
 		}
+	}
+	if v := os.Getenv("ARGUS_PUBLIC_URL"); v != "" {
+		c.Alerts.PublicURL = strings.TrimRight(strings.TrimSpace(v), "/")
 	}
 
 	if v := os.Getenv("ARGUS_ALERTS_WEBHOOK_URL"); v != "" {
@@ -167,6 +200,36 @@ func (c *Config) applyAlertEnvOverrides() {
 	}
 	if v := os.Getenv("ARGUS_ALERTS_DISCORD_WEBHOOK_URL"); v != "" {
 		c.Alerts.Discord.WebhookURL = v
+	}
+	if v := os.Getenv("ARGUS_ALERTS_TEAMS_WEBHOOK_URL"); v != "" {
+		c.Alerts.Teams.WebhookURL = v
+	}
+	if v := os.Getenv("ARGUS_ALERTS_NTFY_URL"); v != "" {
+		c.Alerts.Ntfy.URL = v
+	}
+	if v := os.Getenv("ARGUS_ALERTS_NTFY_TOPIC"); v != "" {
+		c.Alerts.Ntfy.Topic = v
+	}
+	if v := os.Getenv("ARGUS_ALERTS_NTFY_TOKEN"); v != "" {
+		c.Alerts.Ntfy.Token = v
+	}
+	if v := os.Getenv("ARGUS_ALERTS_WHATSAPP_URL"); v != "" {
+		c.Alerts.WhatsApp.URL = v
+	}
+	if v := os.Getenv("ARGUS_ALERTS_WHATSAPP_TOKEN"); v != "" {
+		c.Alerts.WhatsApp.Token = v
+	}
+	if v := os.Getenv("ARGUS_ALERTS_WHATSAPP_TARGET"); v != "" {
+		c.Alerts.WhatsApp.Target = v
+	}
+	if v := os.Getenv("ARGUS_ALERTS_SLA_REPORT"); v != "" {
+		c.Alerts.SLAReport.Schedule = strings.ToLower(strings.TrimSpace(v))
+	}
+	if v := os.Getenv("ARGUS_ALERTS_SLA_REPORT_DAY"); v != "" {
+		c.Alerts.SLAReport.Day = strings.TrimSpace(v)
+	}
+	if v := os.Getenv("ARGUS_ALERTS_SLA_REPORT_HOUR"); v != "" {
+		c.Alerts.SLAReport.Hour = strings.TrimSpace(v)
 	}
 	if v := os.Getenv("ARGUS_ALERTS_TELEGRAM_BOT_TOKEN"); v != "" {
 		c.Alerts.Telegram.BotToken = v

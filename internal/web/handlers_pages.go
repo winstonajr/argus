@@ -60,24 +60,34 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	connSt := s.connectivityStatus()
+
 	data := struct {
-		T               i18n.Messages
-		Title           string
-		IconsSVG        template.HTML
-		HideSearch      bool
-		HideNOCControls bool
-		Groups          []string
-		StatsHTML       template.HTML
-		CardsHTML       template.HTML
+		T                    i18n.Messages
+		Title                string
+		IconsSVG             template.HTML
+		HideSearch           bool
+		HideNOCControls      bool
+		SantaEasterEgg       bool
+		SeasonalThemes       bool
+		Offline              bool
+		OfflineLastCheckText string
+		Groups               []string
+		StatsHTML            template.HTML
+		CardsHTML            template.HTML
 	}{
-		T:               t,
-		Title:           t.DashboardTitle,
-		IconsSVG:        s.iconsSVG,
-		HideSearch:      false,
-		HideNOCControls: false,
-		Groups:          groups,
-		StatsHTML:       template.HTML(statsHTML),         //nolint:gosec
-		CardsHTML:       template.HTML(cardsBuf.String()), //nolint:gosec
+		T:                    t,
+		Title:                t.DashboardTitle,
+		IconsSVG:             s.iconsSVG,
+		HideSearch:           false,
+		HideNOCControls:      false,
+		SantaEasterEgg:       s.santaEasterEggEnabled(),
+		SeasonalThemes:       s.seasonalThemesEnabled(),
+		Offline:              connSt.Offline,
+		OfflineLastCheckText: formatOfflineLastCheck(connSt.LastChecked, t),
+		Groups:               groups,
+		StatsHTML:            template.HTML(statsHTML),         //nolint:gosec
+		CardsHTML:            template.HTML(cardsBuf.String()), //nolint:gosec
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -121,7 +131,7 @@ func (s *Server) renderStatsHTML(t i18n.Messages) (string, error) {
 
 	lastCheckStr := "—"
 	if !stats.LastCheck.IsZero() {
-		lastCheckStr = stats.LastCheck.Format("15:04:05")
+		lastCheckStr = stats.LastCheck.Local().Format("15:04:05")
 	}
 
 	uptimeDur := time.Since(stats.UptimeStart).Truncate(time.Second)
@@ -188,7 +198,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 			log.Printf("[WARN] list events: %v", err)
 		}
 
-		failed, err = s.storage.ListFailedChecks(ctx, id, from, to, 50, 0)
+		failed, err = s.storage.ListFailedChecks(ctx, id, from, to, 51, 0)
 		if err != nil {
 			log.Printf("[WARN] list failed checks: %v", err)
 		}
@@ -215,16 +225,24 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 			prevDate = dateStr
 		}
 		eventVMs[i] = eventViewModel{
+			ID:                  e.ID,
 			Kind:                strings.ToUpper(e.Kind),
 			FromStatus:          e.FromStatus,
 			ToStatus:            e.ToStatus,
 			ToStatusLower:       strings.ToLower(e.ToStatus),
 			Diagnosis:           e.Diagnosis,
 			Detail:              e.Detail,
+			Note:                e.Note,
+			PublicNote:          e.PublicNote,
 			OccurredAtFormatted: loc.Format("02/01 15:04:05"),
 			DateGroup:           dateGroup,
 			DurationStr:         formatDurationShort(e.Duration),
 		}
+	}
+
+	hasMoreFailed := len(failed) > 50
+	if hasMoreFailed {
+		failed = failed[:50]
 	}
 
 	failedVMs := make([]failedCheckViewModel, len(failed))
@@ -269,6 +287,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	latencyChart := buildLatencyChart(buckets, degLatMs, period)
+	httpBreakdown := buildHTTPTraceBreakdown(stats)
 
 	mttrStr := "—"
 	if stats.MTTR > 0 {
@@ -284,49 +303,61 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		downDurStr = formatDurationShort(snap.DownDuration)
 	}
 
+	connSt := s.connectivityStatus()
+
 	data := struct {
-		T                i18n.Messages
-		Title            string
-		IconsSVG         template.HTML
-		HideSearch       bool
-		HideNOCControls  bool
-		Groups           []string
-		System           monitor.SystemSnapshot
-		WorstStatus      string
-		WorstStatusLower string
-		Diagnosis        string
-		DownDurationStr  string
-		Period           string
-		PeriodLabel      string
-		Stats            storage.SystemHistoryStats
-		MTTRStr          string
-		MTBFStr          string
-		Events           []eventViewModel
-		FailedChecks     []failedCheckViewModel
-		HasMoreFailed    bool
-		Buckets          []timelineBucketViewModel
-		LatencyChart     latencyChartViewModel
+		T                    i18n.Messages
+		Title                string
+		IconsSVG             template.HTML
+		HideSearch           bool
+		HideNOCControls      bool
+		SantaEasterEgg       bool
+		SeasonalThemes       bool
+		Offline              bool
+		OfflineLastCheckText string
+		Groups               []string
+		System               monitor.SystemSnapshot
+		WorstStatus          string
+		WorstStatusLower     string
+		Diagnosis            string
+		DownDurationStr      string
+		Period               string
+		PeriodLabel          string
+		Stats                storage.SystemHistoryStats
+		MTTRStr              string
+		MTBFStr              string
+		Events               []eventViewModel
+		FailedChecks         []failedCheckViewModel
+		HasMoreFailed        bool
+		Buckets              []timelineBucketViewModel
+		LatencyChart         latencyChartViewModel
+		HTTPBreakdown        httpTraceBreakdownViewModel
 	}{
-		T:                t,
-		Title:            fmt.Sprintf("%s — %s", snap.Name, t.HistorySuffix),
-		IconsSVG:         s.iconsSVG,
-		HideSearch:       true,
-		HideNOCControls:  false,
-		System:           snap,
-		WorstStatus:      string(snap.WorstStatus),
-		WorstStatusLower: strings.ToLower(string(snap.WorstStatus)),
-		Diagnosis:        snap.Diagnosis,
-		DownDurationStr:  downDurStr,
-		Period:           period,
-		PeriodLabel:      periodLabel,
-		Stats:            stats,
-		MTTRStr:          mttrStr,
-		MTBFStr:          mtbfStr,
-		Events:           eventVMs,
-		FailedChecks:     failedVMs,
-		HasMoreFailed:    len(failedVMs) >= 50,
-		Buckets:          bucketVMs,
-		LatencyChart:     latencyChart,
+		T:                    t,
+		Title:                fmt.Sprintf("%s — %s", snap.Name, t.HistorySuffix),
+		IconsSVG:             s.iconsSVG,
+		HideSearch:           true,
+		HideNOCControls:      false,
+		SantaEasterEgg:       s.santaEasterEggEnabled(),
+		SeasonalThemes:       s.seasonalThemesEnabled(),
+		Offline:              connSt.Offline,
+		OfflineLastCheckText: formatOfflineLastCheck(connSt.LastChecked, t),
+		System:               snap,
+		WorstStatus:          string(snap.WorstStatus),
+		WorstStatusLower:     strings.ToLower(string(snap.WorstStatus)),
+		Diagnosis:            snap.Diagnosis,
+		DownDurationStr:      downDurStr,
+		Period:               period,
+		PeriodLabel:          periodLabel,
+		Stats:                stats,
+		MTTRStr:              mttrStr,
+		MTBFStr:              mtbfStr,
+		Events:               eventVMs,
+		FailedChecks:         failedVMs,
+		HasMoreFailed:        hasMoreFailed,
+		Buckets:              bucketVMs,
+		LatencyChart:         latencyChart,
+		HTTPBreakdown:        httpBreakdown,
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -349,11 +380,23 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	from := to.Add(-duration)
 	ctx := r.Context()
 
-	var events []storage.StoredEvent
+	events := make([]storage.StoredEvent, 0)
 	stats := storage.SystemHistoryStats{DNSUptime: 100.0, IPUptime: 100.0}
 	if s.storage != nil {
-		events, _ = s.storage.ListEvents(ctx, id, from, to, 1000)
-		stats, _ = s.storage.GetSystemUptimeStatsWithEvents(ctx, id, from, to, events)
+		var err error
+		events, err = s.storage.ListEvents(ctx, id, from, to, 1000)
+		if err != nil {
+			http.Error(w, "failed to load events", http.StatusInternalServerError)
+			return
+		}
+		if events == nil {
+			events = make([]storage.StoredEvent, 0)
+		}
+		stats, err = s.storage.GetSystemUptimeStatsWithEvents(ctx, id, from, to, events)
+		if err != nil {
+			http.Error(w, "failed to compute stats", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	format := strings.ToLower(r.URL.Query().Get("format"))
@@ -365,15 +408,18 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		for _, ev := range events {
 			_ = cw.Write([]string{
 				ev.OccurredAt.Format(time.RFC3339),
-				ev.Kind,
-				ev.FromStatus,
-				ev.ToStatus,
-				ev.Diagnosis,
-				ev.Detail,
+				sanitizeCSVCell(ev.Kind),
+				sanitizeCSVCell(ev.FromStatus),
+				sanitizeCSVCell(ev.ToStatus),
+				sanitizeCSVCell(ev.Diagnosis),
+				sanitizeCSVCell(ev.Detail),
 				fmt.Sprintf("%.0f", ev.Duration.Seconds()),
 			})
 		}
 		cw.Flush()
+		if err := cw.Error(); err != nil {
+			log.Printf("[WARN] csv export flush: %v", err)
+		}
 		return
 	}
 
@@ -439,7 +485,7 @@ func (s *Server) handlePublicStatus(w http.ResponseWriter, r *http.Request) {
 				daysVM = make([]publicDayVM, len(daily))
 				for i, d := range daily {
 					stLower := strings.ToLower(d.Status)
-					dateLabel := d.Day.Local().Format("02/01")
+					dateLabel := d.Day.UTC().Format("02/01")
 					tip := fmt.Sprintf("%s: %s", dateLabel, t.StatusNoData)
 					if d.HasData {
 						tip = fmt.Sprintf("%s: %.1f%%", dateLabel, d.UptimePct)
@@ -467,6 +513,7 @@ func (s *Server) handlePublicStatus(w http.ResponseWriter, r *http.Request) {
 		ToStatus            string
 		ToStatusLower       string
 		Diagnosis           string
+		PublicNote          string
 		OccurredAtFormatted string
 	}
 	var recentIncidents []publicIncidentVM
@@ -477,11 +524,16 @@ func (s *Server) handlePublicStatus(w http.ResponseWriter, r *http.Request) {
 				if name == "" {
 					name = ev.SystemID
 				}
+				pubNote := ""
+				if ev.PublicNote {
+					pubNote = strings.TrimSpace(ev.Note)
+				}
 				recentIncidents = append(recentIncidents, publicIncidentVM{
 					SystemName:          name,
-					ToStatus:            ev.ToStatus,
+					ToStatus:            translateStatus(ev.ToStatus, t),
 					ToStatusLower:       strings.ToLower(ev.ToStatus),
 					Diagnosis:           ev.Diagnosis,
+					PublicNote:          pubNote,
 					OccurredAtFormatted: ev.OccurredAt.Local().Format("02/01 15:04"),
 				})
 			}
@@ -493,33 +545,67 @@ func (s *Server) handlePublicStatus(w http.ResponseWriter, r *http.Request) {
 		lastCheckStr = stats.LastCheck.Local().Format("02/01/2006 15:04:05")
 	}
 
+	connSt := s.connectivityStatus()
+
 	data := struct {
-		T                  i18n.Messages
-		Title              string
-		IconsSVG           template.HTML
-		HideSearch         bool
-		HideNOCControls    bool
-		Groups             []string
-		OverallStatusLower string
-		OverallLabel       string
-		LastCheckFormatted string
-		Systems            []publicSystemVM
-		RecentIncidents    []publicIncidentVM
+		T                    i18n.Messages
+		Title                string
+		IconsSVG             template.HTML
+		HideSearch           bool
+		HideNOCControls      bool
+		SantaEasterEgg       bool
+		SeasonalThemes       bool
+		Offline              bool
+		OfflineLastCheckText string
+		Groups               []string
+		OverallStatusLower   string
+		OverallLabel         string
+		LastCheckFormatted   string
+		Systems              []publicSystemVM
+		RecentIncidents      []publicIncidentVM
 	}{
-		T:                  t,
-		Title:              t.PublicStatusTitle,
-		IconsSVG:           s.iconsSVG,
-		HideSearch:         true,
-		HideNOCControls:    true,
-		OverallStatusLower: overallLower,
-		OverallLabel:       overallLabel,
-		LastCheckFormatted: lastCheckStr,
-		Systems:            vms,
-		RecentIncidents:    recentIncidents,
+		T:                    t,
+		Title:                t.PublicStatusTitle,
+		IconsSVG:             s.iconsSVG,
+		HideSearch:           true,
+		HideNOCControls:      true,
+		SantaEasterEgg:       s.santaEasterEggEnabled(),
+		SeasonalThemes:       s.seasonalThemesEnabled(),
+		Offline:              connSt.Offline,
+		OfflineLastCheckText: formatOfflineLastCheck(connSt.LastChecked, t),
+		OverallStatusLower:   overallLower,
+		OverallLabel:         overallLabel,
+		LastCheckFormatted:   lastCheckStr,
+		Systems:              vms,
+		RecentIncidents:      recentIncidents,
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.statusTmpl.Execute(w, data); err != nil {
 		log.Printf("[ERROR] render status: %v", err)
+	}
+}
+
+func sanitizeCSVCell(v string) string {
+	if v == "" {
+		return v
+	}
+	switch v[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + v
+	}
+	return v
+}
+
+func translateStatus(status string, t i18n.Messages) string {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "UP":
+		return t.StatusOperational
+	case "DEGRADED":
+		return t.StatusDegraded
+	case "DOWN":
+		return t.StatusDown
+	default:
+		return status
 	}
 }

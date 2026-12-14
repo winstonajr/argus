@@ -23,14 +23,29 @@ type Messages struct {
 	AllGroups               string
 	FilterByGroup           string
 	Live                    string
+	Paused                  string
+	OfflineBannerTitle      string
+	OfflineBannerBadge      string
+	OfflineBannerDesc       string
+	OfflineLastCheckFmt     string
 	SortPriorityTitle       string
 	SortActiveTitle         string
 	ViewCompactTitle        string
+	CardSizeTitle           string
+	CardSizeDecTitle        string
+	CardSizeIncTitle        string
+	CardSizeResetTitle      string
 	SoundMutedTitle         string
 	SoundActiveTitle        string
 	TestAlertTitle          string
 	TVModeTitle             string
 	ThemeToggleTitle        string
+	ThemeAuto               string
+	ThemeGroupBase          string
+	ThemeGroupStyles        string
+	ThemeDark               string
+	ThemeLight              string
+	ThemeLatte              string
 	ShortcutsTitle          string
 	LangToggleTitle         string
 	StatUp                  string
@@ -51,6 +66,7 @@ type Messages struct {
 	RefusedUpper            string
 	TimeoutUpper            string
 	RecentHistoryAria       string
+	HeartbeatSummaryFmt     string
 	LatencyTrendAria        string
 	LastCheck               string
 	TLSCertValidity         string
@@ -122,9 +138,11 @@ type Messages struct {
 	ToastMaintDisabled      string
 	ToastCheckDone          string
 	ToastRateLimit          string
+	ToastCardSizeFmt        string
 	ShortcutsModalTitle     string
 	ShortcutSearch          string
 	ShortcutFilter          string
+	ShortcutCardSize        string
 	ShortcutTheme           string
 	ShortcutTV              string
 	ShortcutHelp            string
@@ -144,11 +162,21 @@ var ptBR = Messages{
 	SortPriorityTitle:       "Ordenar por prioridade (críticos no topo)",
 	SortActiveTitle:         "Ordem por prioridade ativa (críticos no topo) — clique para ordem manual/alfabética",
 	ViewCompactTitle:        "Alternar visualização Cards / Compacto",
+	CardSizeTitle:           "Zoom dos cards (+ / - / 0)",
+	CardSizeDecTitle:        "Diminuir cards (-)",
+	CardSizeIncTitle:        "Aumentar cards (+)",
+	CardSizeResetTitle:      "Restaurar tamanho padrão (0)",
 	SoundMutedTitle:         "Alerta sonoro (Silenciado)",
 	SoundActiveTitle:        "Alerta sonoro (Ativo)",
 	TestAlertTitle:          "Testar envio de alertas",
 	TVModeTitle:             "Modo TV / Sala de Operações",
-	ThemeToggleTitle:        "Alternar tema claro/escuro",
+	ThemeToggleTitle:        "Escolher tema",
+	ThemeAuto:               "Automático",
+	ThemeGroupBase:          "Padrão",
+	ThemeGroupStyles:        "Estilos",
+	ThemeDark:               "Escuro",
+	ThemeLight:              "Claro",
+	ThemeLatte:              "Latte (Quente)",
 	ShortcutsTitle:          "Atalhos de teclado (?)",
 	LangToggleTitle:         "Alternar idioma (PT / EN)",
 	StatUp:                  "Operacionais",
@@ -161,6 +189,11 @@ var ptBR = Messages{
 	StatusDegradedUpper:     "INSTÁVEL",
 	StatusDownUpper:         "FORA DO AR",
 	StatusUnknownUpper:      "SEM DADOS",
+	Paused:                  "PAUSADO",
+	OfflineBannerTitle:      "Sem conexão com a internet",
+	OfflineBannerBadge:      "Monitoramento Pausado",
+	OfflineBannerDesc:       "Checagens e alertas foram suspensos para não sujar o histórico enquanto o servidor estiver offline.",
+	OfflineLastCheckFmt:     "Última verificação: %s • Reconectando a cada 10s",
 	MaintenanceUpper:        "MANUTENÇÃO",
 	Waiting:                 "aguardando...",
 	WaitingCap:              "Aguardando...",
@@ -169,10 +202,11 @@ var ptBR = Messages{
 	RefusedUpper:            "RECUSADO",
 	TimeoutUpper:            "TIMEOUT",
 	RecentHistoryAria:       "Histórico recente",
+	HeartbeatSummaryFmt:     "%s: %d de %d verificações operacionais",
 	LatencyTrendAria:        "Tendência de latência",
 	LastCheck:               "Última consulta",
 	TLSCertValidity:         "Validade do certificado TLS",
-	HistoryLink:             "Histórico →",
+	HistoryLink:             "Histórico",
 	NoResponse:              "Sem resposta",
 	EmptyFilterTitle:        "Nenhum sistema corresponde aos filtros selecionados.",
 	ClearFilters:            "Limpar filtros",
@@ -240,9 +274,11 @@ var ptBR = Messages{
 	ToastMaintDisabled:      "Modo manutenção desativado",
 	ToastCheckDone:          "Verificação concluída",
 	ToastRateLimit:          "Aguarde alguns segundos antes de tentar novamente",
+	ToastCardSizeFmt:        "Zoom dos cards: %s",
 	ShortcutsModalTitle:     "Atalhos de Teclado",
 	ShortcutSearch:          "Focar na busca / limpar filtro",
 	ShortcutFilter:          "Filtrar por status (Todos, Fora, Instável, Operacional)",
+	ShortcutCardSize:        "Aumentar / diminuir / restaurar tamanho dos cards",
 	ShortcutTheme:           "Alternar tema claro / escuro",
 	ShortcutTV:              "Alternar modo TV / NOC",
 	ShortcutHelp:            "Exibir / ocultar ajuda de atalhos",
@@ -262,11 +298,21 @@ var enUS = Messages{
 	SortPriorityTitle:       "Sort by priority (critical on top)",
 	SortActiveTitle:         "Priority sort active (critical on top) — click for manual/alphabetical order",
 	ViewCompactTitle:        "Toggle Cards / Compact view",
+	CardSizeTitle:           "Card zoom (+ / - / 0)",
+	CardSizeDecTitle:        "Zoom out cards (-)",
+	CardSizeIncTitle:        "Zoom in cards (+)",
+	CardSizeResetTitle:      "Reset default card size (0)",
 	SoundMutedTitle:         "Sound alert (Muted)",
 	SoundActiveTitle:        "Sound alert (Active)",
 	TestAlertTitle:          "Send test alert",
 	TVModeTitle:             "TV / NOC Wall Mode",
-	ThemeToggleTitle:        "Toggle light/dark theme",
+	ThemeToggleTitle:        "Choose theme",
+	ThemeAuto:               "Automatic",
+	ThemeGroupBase:          "Default",
+	ThemeGroupStyles:        "Styles",
+	ThemeDark:               "Dark",
+	ThemeLight:              "Light",
+	ThemeLatte:              "Latte (Warm)",
 	ShortcutsTitle:          "Keyboard shortcuts (?)",
 	LangToggleTitle:         "Switch language (PT / EN)",
 	StatUp:                  "Operational",
@@ -279,6 +325,11 @@ var enUS = Messages{
 	StatusDegradedUpper:     "DEGRADED",
 	StatusDownUpper:         "DOWN",
 	StatusUnknownUpper:      "NO DATA",
+	Paused:                  "PAUSED",
+	OfflineBannerTitle:      "No internet connection",
+	OfflineBannerBadge:      "Monitoring Paused",
+	OfflineBannerDesc:       "Checks and alerts are suspended to avoid polluting history while the server is offline.",
+	OfflineLastCheckFmt:     "Last check: %s • Reconnecting every 10s",
 	MaintenanceUpper:        "MAINTENANCE",
 	Waiting:                 "waiting...",
 	WaitingCap:              "Waiting...",
@@ -287,10 +338,11 @@ var enUS = Messages{
 	RefusedUpper:            "REFUSED",
 	TimeoutUpper:            "TIMEOUT",
 	RecentHistoryAria:       "Recent history",
+	HeartbeatSummaryFmt:     "%s: %d of %d checks operational",
 	LatencyTrendAria:        "Latency trend",
 	LastCheck:               "Last check",
 	TLSCertValidity:         "TLS certificate validity",
-	HistoryLink:             "History →",
+	HistoryLink:             "History",
 	NoResponse:              "No response",
 	EmptyFilterTitle:        "No systems match the selected filters.",
 	ClearFilters:            "Clear filters",
@@ -358,9 +410,11 @@ var enUS = Messages{
 	ToastMaintDisabled:      "Maintenance mode disabled",
 	ToastCheckDone:          "Check completed",
 	ToastRateLimit:          "Please wait a few seconds before retrying",
+	ToastCardSizeFmt:        "Card zoom: %s",
 	ShortcutsModalTitle:     "Keyboard Shortcuts",
 	ShortcutSearch:          "Focus search / clear filter",
 	ShortcutFilter:          "Filter by status (All, Down, Degraded, Operational)",
+	ShortcutCardSize:        "Increase / decrease / reset card size",
 	ShortcutTheme:           "Toggle light / dark theme",
 	ShortcutTV:              "Toggle TV / NOC mode",
 	ShortcutHelp:            "Show / hide keyboard shortcuts",

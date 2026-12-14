@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{.T.Lang}}" data-theme="dark">
+<html lang="{{.T.Lang}}" data-theme="dark" data-seasonal-themes="{{if .SeasonalThemes}}true{{else}}false{{end}}"{{if .Offline}} class="offline-paused"{{end}}>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,10 +8,11 @@
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" sizes="180x180" href="{{asset "apple-touch-icon.png"}}">
   <link rel="manifest" href="{{asset "manifest.json"}}">
-  <meta name="theme-color" content="#0E131A">
+  <meta name="theme-color" content="#0E1013">
   <script src="{{asset "js/init.js"}}"></script>
   <link rel="stylesheet" href="{{asset "css/tokens.css"}}">
   <link rel="stylesheet" href="{{asset "css/app.css"}}">
+  <link rel="stylesheet" href="{{asset "css/seasonal.css"}}">
   <script src="{{asset "js/app.js"}}" defer></script>
 </head>
 <body data-lang="{{.T.Lang}}"
@@ -31,16 +32,22 @@
       data-toast-maint-on="{{.T.ToastMaintEnabled}}"
       data-toast-maint-off="{{.T.ToastMaintDisabled}}"
       data-toast-check-done="{{.T.ToastCheckDone}}"
-      data-toast-rate-limit="{{.T.ToastRateLimit}}">
+      data-toast-rate-limit="{{.T.ToastRateLimit}}"
+      data-toast-card-size="{{.T.ToastCardSizeFmt}}"
+      data-santa-easter-egg="{{if .SantaEasterEgg}}true{{else}}false{{end}}">
   <div class="sr-sprite">
     {{.IconsSVG}}
   </div>
 
   <header class="header">
     <div class="header__left">
-      <a href="/" class="header__logo">
-        <img src="{{asset "favicon.png"}}" alt="Argus" class="header__logo-img" width="26" height="26">
-        <span>Argus</span>
+      <a href="/" class="header__logo" title="Argus" aria-label="Argus">
+        <svg class="header__logo-svg" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M3 16C6.5 9.5 11 7 16 7C21 7 25.5 9.5 29 16C25.5 22.5 21 25 16 25C11 25 6.5 22.5 3 16Z" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="16" cy="16" r="4" fill="var(--status-up)"/>
+        </svg>
+        {{if .HideNOCControls}}<span>Argus</span>{{end}}
+        <span class="seasonal-header-badge" aria-hidden="true"></span>
       </a>
     </div>
 
@@ -48,27 +55,8 @@
     <div class="header__center">
       <div class="search-box">
         <svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg>
-        <input type="text" id="search-input" placeholder="{{.T.SearchPlaceholder}}" autocomplete="off">
+        <input type="text" id="search-input" placeholder="{{.T.SearchPlaceholder}}" aria-label="{{.T.SearchPlaceholder}}" autocomplete="off">
         <span class="kbd">/</span>
-      </div>
-
-      <div class="filter-chips" role="group" aria-label="Status">
-        <button type="button" class="chip active" data-filter="all" aria-pressed="true">
-          <span>{{.T.FilterAll}}</span>
-          <span class="chip__badge" id="chip-count-all"></span>
-        </button>
-        <button type="button" class="chip" data-filter="down" aria-pressed="false">
-          <span>{{.T.FilterDown}}</span>
-          <span class="chip__badge" id="chip-count-down"></span>
-        </button>
-        <button type="button" class="chip" data-filter="degraded" aria-pressed="false">
-          <span>{{.T.FilterDegraded}}</span>
-          <span class="chip__badge" id="chip-count-degraded"></span>
-        </button>
-        <button type="button" class="chip" data-filter="up" aria-pressed="false">
-          <span>{{.T.FilterUp}}</span>
-          <span class="chip__badge" id="chip-count-up"></span>
-        </button>
       </div>
 
       {{if .Groups}}
@@ -83,58 +71,170 @@
     {{end}}
 
     <div class="header__right">
-      <div class="live-indicator">
+      <div class="live-indicator{{if .Offline}} live-indicator--paused{{end}}" id="live-indicator">
         <span class="live-dot" id="live-dot"></span>
-        <span>{{.T.Live}}</span>
+        <span id="live-text" data-live-text="{{.T.Live}}" data-paused-text="{{.T.Paused}}">{{if .Offline}}{{.T.Paused}}{{else}}{{.T.Live}}{{end}}</span>
       </div>
-
-      {{if not .HideSearch}}
-      <button type="button" class="btn-icon" id="sort-toggle-btn" title="{{.T.SortPriorityTitle}}" aria-label="{{.T.SortPriorityTitle}}" aria-pressed="false">
-        <svg class="icon" aria-hidden="true"><use href="#icon-sort"></use></svg>
-      </button>
-
-      <button type="button" class="btn-icon" id="view-toggle-btn" title="{{.T.ViewCompactTitle}}" aria-label="{{.T.ViewCompactTitle}}" aria-pressed="false">
-        <svg class="icon" aria-hidden="true"><use href="#icon-list"></use></svg>
-      </button>
-      {{end}}
-
-      {{if not .HideNOCControls}}
-      <button type="button" class="btn-icon" id="sound-toggle-btn" title="{{.T.SoundMutedTitle}}" aria-label="{{.T.SoundMutedTitle}}" aria-pressed="false">
-        <svg class="icon" aria-hidden="true"><use href="#icon-bell-off"></use></svg>
-      </button>
-      {{end}}
-
-      {{if not .HideSearch}}
-      <button type="button" class="btn-icon" id="test-alert-btn" title="{{.T.TestAlertTitle}}" aria-label="{{.T.TestAlertTitle}}">
-        <svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg>
-      </button>
-      {{end}}
 
       {{if not .HideNOCControls}}
       <button type="button" class="btn-icon" id="tv-toggle-btn" title="{{.T.TVModeTitle}}" aria-label="{{.T.TVModeTitle}}" aria-pressed="false">
         <svg class="icon" aria-hidden="true"><use href="#icon-tv"></use></svg>
       </button>
-
-      <button type="button" class="btn-icon" id="shortcuts-btn" title="{{.T.ShortcutsTitle}}" aria-label="{{.T.ShortcutsTitle}}">
-        <svg class="icon" aria-hidden="true"><use href="#icon-help"></use></svg>
-      </button>
       {{end}}
 
-      <button type="button" class="btn-icon btn-lang mono" id="lang-toggle-btn" title="{{.T.LangToggleTitle}}" aria-label="{{.T.LangToggleTitle}}">
-        {{if eq .T.Lang "en"}}EN{{else}}PT{{end}}
-      </button>
+      <div class="theme-picker" id="theme-picker">
+        <button type="button" class="btn-icon" id="theme-toggle-btn" title="{{.T.ThemeToggleTitle}}" aria-label="{{.T.ThemeToggleTitle}}" aria-expanded="false" aria-haspopup="true">
+          <svg class="icon" aria-hidden="true"><use href="#icon-moon"></use></svg>
+        </button>
+        <div class="theme-menu" id="theme-menu" role="menu" hidden>
+          <button type="button" class="theme-menu__item" data-theme-choice="auto" role="menuitem">
+            <span class="theme-menu__swatch theme-menu__swatch--auto"></span>
+            <span class="theme-menu__label">{{.T.ThemeAuto}}</span>
+          </button>
+          <div class="theme-menu__group">{{.T.ThemeGroupBase}}</div>
+          <button type="button" class="theme-menu__item" data-theme-choice="dark" role="menuitem">
+            <span class="theme-menu__swatch theme-menu__swatch--dark"></span>
+            <span class="theme-menu__label">{{.T.ThemeDark}}</span>
+          </button>
+          <button type="button" class="theme-menu__item" data-theme-choice="light" role="menuitem">
+            <span class="theme-menu__swatch theme-menu__swatch--light"></span>
+            <span class="theme-menu__label">{{.T.ThemeLight}}</span>
+          </button>
+          <div class="theme-menu__group">{{.T.ThemeGroupStyles}}</div>
+          <button type="button" class="theme-menu__item" data-theme-choice="midnight" role="menuitem">
+            <span class="theme-menu__swatch theme-menu__swatch--midnight"></span>
+            <span class="theme-menu__label">Midnight</span>
+          </button>
+          <button type="button" class="theme-menu__item" data-theme-choice="nord" role="menuitem">
+            <span class="theme-menu__swatch theme-menu__swatch--nord"></span>
+            <span class="theme-menu__label">Nord</span>
+          </button>
+          <button type="button" class="theme-menu__item" data-theme-choice="warm" role="menuitem">
+            <span class="theme-menu__swatch theme-menu__swatch--warm"></span>
+            <span class="theme-menu__label">Warm</span>
+          </button>
+          <button type="button" class="theme-menu__item" data-theme-choice="emerald" role="menuitem">
+            <span class="theme-menu__swatch theme-menu__swatch--emerald"></span>
+            <span class="theme-menu__label">Emerald</span>
+          </button>
+          <button type="button" class="theme-menu__item" data-theme-choice="latte" role="menuitem">
+            <span class="theme-menu__swatch theme-menu__swatch--latte"></span>
+            <span class="theme-menu__label">{{.T.ThemeLatte}}</span>
+          </button>
+        </div>
+      </div>
 
-      <button type="button" class="btn-icon" id="theme-toggle-btn" title="{{.T.ThemeToggleTitle}}" aria-label="{{.T.ThemeToggleTitle}}">
-        <svg class="icon" aria-hidden="true"><use href="#icon-moon"></use></svg>
-      </button>
+      <div class="more-picker" id="more-picker">
+        <button type="button" class="btn-icon" id="more-toggle-btn" title="Opções" aria-label="Opções" aria-expanded="false" aria-haspopup="true">
+          <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+        </button>
+        <div class="more-menu" id="more-menu" role="menu" hidden>
+          {{if not .HideSearch}}
+          <button type="button" class="more-menu__item" id="sort-toggle-btn" aria-pressed="false" role="menuitem">
+            <svg class="icon" aria-hidden="true"><use href="#icon-sort"></use></svg>
+            <span>{{.T.SortPriorityTitle}}</span>
+          </button>
+          <button type="button" class="more-menu__item" id="view-toggle-btn" aria-pressed="false" role="menuitem">
+            <svg class="icon" aria-hidden="true"><use href="#icon-list"></use></svg>
+            <span>{{.T.ViewCompactTitle}}</span>
+          </button>
+          <div class="more-menu__row">
+            <span class="more-menu__label">{{.T.CardSizeTitle}}</span>
+            <div class="zoom-control" role="group" aria-label="{{.T.CardSizeTitle}}">
+              <button type="button" class="zoom-control__btn mono" id="card-zoom-dec-btn" title="{{.T.CardSizeDecTitle}}" aria-label="{{.T.CardSizeDecTitle}}">−</button>
+              <button type="button" class="zoom-control__val mono" id="card-zoom-reset-btn" title="{{.T.CardSizeResetTitle}}" aria-label="{{.T.CardSizeResetTitle}}">100%</button>
+              <button type="button" class="zoom-control__btn mono" id="card-zoom-inc-btn" title="{{.T.CardSizeIncTitle}}" aria-label="{{.T.CardSizeIncTitle}}">+</button>
+            </div>
+          </div>
+          <button type="button" class="more-menu__item" id="test-alert-btn" role="menuitem">
+            <svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg>
+            <span>{{.T.TestAlertTitle}}</span>
+          </button>
+          {{end}}
+          {{if not .HideNOCControls}}
+          <button type="button" class="more-menu__item" id="sound-toggle-btn" aria-pressed="false" role="menuitem">
+            <svg class="icon" aria-hidden="true"><use href="#icon-bell-off"></use></svg>
+            <span>{{.T.SoundMutedTitle}}</span>
+          </button>
+          <button type="button" class="more-menu__item" id="shortcuts-btn" role="menuitem">
+            <svg class="icon" aria-hidden="true"><use href="#icon-help"></use></svg>
+            <span>{{.T.ShortcutsTitle}}</span>
+          </button>
+          {{end}}
+          <button type="button" class="more-menu__item" id="lang-toggle-btn" title="{{.T.LangToggleTitle}}" role="menuitem">
+            <span class="mono more-menu__lang-badge">{{if eq .T.Lang "en"}}EN{{else}}PT{{end}}</span>
+            <span>{{.T.LangToggleTitle}}</span>
+          </button>
+        </div>
+      </div>
     </div>
   </header>
+
+  {{if not .HideSearch}}
+  <div class="filter-toolbar" aria-label="Status">
+    <div class="filter-chips" role="group" aria-label="Status">
+      <button type="button" class="chip active" data-filter="all" aria-pressed="true">
+        <span>{{.T.FilterAll}}</span>
+        <span class="chip__badge" id="chip-count-all"></span>
+      </button>
+      <button type="button" class="chip" data-filter="down" aria-pressed="false">
+        <span>{{.T.FilterDown}}</span>
+        <span class="chip__badge" id="chip-count-down"></span>
+      </button>
+      <button type="button" class="chip" data-filter="degraded" aria-pressed="false">
+        <span>{{.T.FilterDegraded}}</span>
+        <span class="chip__badge" id="chip-count-degraded"></span>
+      </button>
+      <button type="button" class="chip" data-filter="up" aria-pressed="false">
+        <span>{{.T.FilterUp}}</span>
+        <span class="chip__badge" id="chip-count-up"></span>
+      </button>
+    </div>
+  </div>
+  {{end}}
+
+  <div id="offline-banner" class="offline-banner" role="alert"{{if not .Offline}} hidden{{end}}>
+    <div class="offline-banner__left">
+      <div class="offline-banner__icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="1" y1="1" x2="23" y2="23"></line>
+          <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+          <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+          <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
+          <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+          <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+          <line x1="12" y1="20" x2="12.01" y2="20"></line>
+        </svg>
+      </div>
+      <div class="offline-banner__text">
+        <div class="offline-banner__title">
+          <span>{{.T.OfflineBannerTitle}}</span>
+          <span class="offline-banner__badge">{{.T.OfflineBannerBadge}}</span>
+        </div>
+        <div class="offline-banner__desc">{{.T.OfflineBannerDesc}}</div>
+      </div>
+    </div>
+    <div class="offline-banner__right mono">
+      <span class="offline-banner__pulse" aria-hidden="true"></span>
+      <span id="offline-banner-last-check">{{.OfflineLastCheckText}}</span>
+    </div>
+  </div>
 
   {{template "content" .}}
 
   <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
 
   {{if not .HideNOCControls}}
+  <div class="tv-floating-bar">
+    <button type="button" id="tv-size-dec-btn" class="tv-ctrl-btn mono" title="{{.T.CardSizeDecTitle}}" aria-label="{{.T.CardSizeDecTitle}}">−</button>
+    <button type="button" id="tv-size-reset-btn" class="tv-ctrl-val mono" title="{{.T.CardSizeResetTitle}}" aria-label="{{.T.CardSizeResetTitle}}">100%</button>
+    <button type="button" id="tv-size-inc-btn" class="tv-ctrl-btn mono" title="{{.T.CardSizeIncTitle}}" aria-label="{{.T.CardSizeIncTitle}}">+</button>
+    <button type="button" id="tv-exit-btn" class="tv-exit-btn" title="{{.T.TVModeTitle}}" aria-label="{{.T.TVModeTitle}}">
+      <svg class="icon" aria-hidden="true"><use href="#icon-tv"></use></svg>
+      <span>ESC / V</span>
+    </button>
+  </div>
+
   <div id="shortcuts-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title" hidden>
     <div class="modal-card">
       <div class="modal-card__header">
@@ -144,6 +244,7 @@
       <div class="shortcuts-list">
         <div class="shortcut-row"><span class="kbd">/</span><span>{{.T.ShortcutSearch}}</span></div>
         <div class="shortcut-row"><span class="kbd">1 – 4</span><span>{{.T.ShortcutFilter}}</span></div>
+        <div class="shortcut-row"><span class="kbd">+ / - / 0</span><span>{{.T.ShortcutCardSize}}</span></div>
         <div class="shortcut-row"><span class="kbd">T</span><span>{{.T.ShortcutTheme}}</span></div>
         <div class="shortcut-row"><span class="kbd">V</span><span>{{.T.ShortcutTV}}</span></div>
         <div class="shortcut-row"><span class="kbd">?</span><span>{{.T.ShortcutHelp}}</span></div>

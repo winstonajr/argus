@@ -41,9 +41,11 @@ type Server struct {
 	statusTmpl      *template.Template
 	iconsSVG        template.HTML
 	sseMu           sync.RWMutex
-	sseClients      map[chan sseEvent]struct{}
+	sseClients      map[chan sseEvent]string
 	triggerMu       sync.RWMutex
 	checkTrigger    func(string) bool
+	connectivityMu  sync.RWMutex
+	connectivityFn  func() monitor.ConnectivityStatus
 	notifierMu      sync.RWMutex
 	notifier        *notify.Notifier
 	manualCheckMu   sync.Mutex
@@ -62,7 +64,7 @@ func NewServer(cfg *config.Config, store *monitor.Store, db *storage.DB) (*Serve
 		store:           store,
 		storage:         db,
 		mux:             http.NewServeMux(),
-		sseClients:      make(map[chan sseEvent]struct{}),
+		sseClients:      make(map[chan sseEvent]string),
 		lastManualCheck: make(map[string]time.Time),
 	}
 
@@ -152,6 +154,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/systems/{id}/maintenance", s.handleToggleMaintenance)
 	s.mux.HandleFunc("POST /api/alerts/test", s.handleTestAlert)
 	s.mux.HandleFunc("GET /api/events", s.handleAPIEvents)
+	s.mux.HandleFunc("POST /api/events/{id}/note", s.handleUpdateEventNote)
 	s.mux.HandleFunc("GET /metrics", s.handleMetrics)
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 }
@@ -168,11 +171,12 @@ func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 }
 
 func isPublicRoute(urlPath string) bool {
-	return urlPath == "/status" ||
-		urlPath == "/healthz" ||
-		urlPath == "/metrics" ||
-		urlPath == "/favicon.ico" ||
-		strings.HasPrefix(urlPath, "/static/")
+	cleanPath := path.Clean(urlPath)
+	return cleanPath == "/status" ||
+		cleanPath == "/healthz" ||
+		cleanPath == "/metrics" ||
+		cleanPath == "/favicon.ico" ||
+		strings.HasPrefix(cleanPath, "/static/")
 }
 
 func (s *Server) withAuth(next http.Handler) http.Handler {
@@ -194,6 +198,10 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			return
 		}
 
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
 		w.Header().Set("WWW-Authenticate", `Basic realm="Argus NOC"`)
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 	})
@@ -230,6 +238,24 @@ func (s *Server) checkCredentials(r *http.Request, auth config.AuthConfig) bool 
 	}
 
 	return false
+}
+
+func (s *Server) santaEasterEggEnabled() bool {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	if s.cfg == nil {
+		return false
+	}
+	return s.cfg.Server.SantaEasterEgg
+}
+
+func (s *Server) seasonalThemesEnabled() bool {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	if s.cfg == nil {
+		return true
+	}
+	return s.cfg.Server.SeasonalThemes
 }
 
 func (s *Server) defaultMessages() i18n.Messages {
@@ -269,6 +295,23 @@ func (s *Server) SetCheckTrigger(fn func(string) bool) {
 	s.triggerMu.Lock()
 	s.checkTrigger = fn
 	s.triggerMu.Unlock()
+}
+
+// SetConnectivityProvider registers a callback returning the current internet connectivity status.
+func (s *Server) SetConnectivityProvider(fn func() monitor.ConnectivityStatus) {
+	s.connectivityMu.Lock()
+	s.connectivityFn = fn
+	s.connectivityMu.Unlock()
+}
+
+func (s *Server) connectivityStatus() monitor.ConnectivityStatus {
+	s.connectivityMu.RLock()
+	fn := s.connectivityFn
+	s.connectivityMu.RUnlock()
+	if fn == nil {
+		return monitor.ConnectivityStatus{}
+	}
+	return fn()
 }
 
 // SetNotifier registers the notifier instance used for alert testing.
