@@ -734,3 +734,16 @@ html[data-theme="newyear"] .card:nth-child(2n+2)::after {
   -webkit-mask-image: url('/static/seasonal/champagne.svg');
   mask-image: url('/static/seasonal/champagne.svg');
 }
+
+html[data-theme="christmas"] .header { border-top: 3px solid #E11D48; }
+html[data-theme="carnival"] .header  { border-top: 3px solid #FACC15; }
+html[data-theme="newyear"] .header   { border-top: 3px solid #EAB308; }
+html[data-theme="halloween"] .header { border-top: 3px solid #F97316; }
+html[data-theme="junina"] .header    { border-top: 3px solid #FB923C; }
+html[data-theme="easter"] .header    { border-top: 3px solid #C084FC; }
+html[data-theme="brazil"] .header    { border-top: 3px solid #22C55E; }
+html[data-theme="spring"] .header    { border-top: 3px solid #F472B6; }
+
+html.tv-mode .card::after {
+  opacity: 0.08;
+}
