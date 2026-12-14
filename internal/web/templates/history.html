@@ -73,12 +73,12 @@
     <div class="metrics-row">
       <div class="metric-card">
         <div class="metric-card__label">{{.T.MetricDNSUptime}}</div>
-        <div class="metric-card__value metric-card__value--up">{{printf "%.2f%%" .Stats.DNSUptime}}</div>
+        <div class="metric-card__value {{if ge .Stats.DNSUptime 99.0}}metric-card__value--up{{else if ge .Stats.DNSUptime 90.0}}metric-card__value--degraded{{else}}metric-card__value--down{{end}}">{{printf "%.2f%%" .Stats.DNSUptime}}</div>
       </div>
 
       <div class="metric-card">
         <div class="metric-card__label">{{.T.MetricIPUptime}}</div>
-        <div class="metric-card__value metric-card__value--up">{{printf "%.2f%%" .Stats.IPUptime}}</div>
+        <div class="metric-card__value {{if ge .Stats.IPUptime 99.0}}metric-card__value--up{{else if ge .Stats.IPUptime 90.0}}metric-card__value--degraded{{else}}metric-card__value--down{{end}}">{{printf "%.2f%%" .Stats.IPUptime}}</div>
       </div>
 
       <div class="metric-card">

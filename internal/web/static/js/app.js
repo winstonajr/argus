@@ -178,6 +178,32 @@
         closeMenu();
       }
     });
+
+    const morePicker = document.getElementById('more-picker');
+    const moreBtn = document.getElementById('more-toggle-btn');
+    const moreMenu = document.getElementById('more-menu');
+    if (morePicker && moreBtn && moreMenu) {
+      function closeMore() {
+        moreMenu.hidden = true;
+        moreBtn.setAttribute('aria-expanded', 'false');
+      }
+      moreBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        const willOpen = moreMenu.hidden;
+        moreMenu.hidden = !willOpen;
+        moreBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      });
+      document.addEventListener('click', function(e) {
+        if (!moreMenu.hidden && !morePicker.contains(e.target)) {
+          closeMore();
+        }
+      });
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && !moreMenu.hidden) {
+          closeMore();
+        }
+      });
+    }
   }
 
   function initTVMode() {

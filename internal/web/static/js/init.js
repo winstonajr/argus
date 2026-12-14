@@ -59,13 +59,14 @@
 
   window.__argusResolveTheme = resolveTheme;
 
+  var params = new URLSearchParams(window.location.search);
+  var urlTheme = params.get('theme');
   var savedTheme = localStorage.getItem('argus-theme');
   if (savedTheme && SEASONAL[savedTheme]) {
     try { localStorage.removeItem('argus-theme'); } catch (_) {}
     savedTheme = null;
   }
-  document.documentElement.setAttribute('data-theme', resolveTheme(savedTheme));
-  var params = new URLSearchParams(window.location.search);
+  document.documentElement.setAttribute('data-theme', urlTheme || resolveTheme(savedTheme));
   function normalizeZoom(raw) {
     if (!raw) return 0;
     var s = String(raw).trim().toLowerCase().replace('%', '');
